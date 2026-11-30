@@ -44,20 +44,119 @@ def ask_llm(question: str) -> str:
     # Omezeni kratkodobe pameti na 10 vymen
     if len(conversation_history) > 20:
         del conversation_history[:-20]
+    return odpoved
 
 
-# Hlavní konverzační smyčka
-for i in range(2):
+# Hlavni smycka BMO
+print("BMO spusten. Stav: STANDBY")
 
-    # Získání hlasového vstupu
+while True:
+
+    # Hlasovy vstup podle aktualniho stavu
+    if conversation_state == ACTIVE:
+        command = listen(timeout_seconds=120)
+    else:
+        command = listen()
+
+    # Automaticky navrat do STANDBY po timeoutu
+    if command == "" and conversation_state == ACTIVE:
+        conversation_history.clear()
+        conversation_state = STANDBY
+
+        print("Timeout 120 sekund.")
+        print("Pamet vymazana. Stav: STANDBY")
+
+        continue
+
+    if command is None:
+        print("Poslech prerusen. Ukoncuji BMO.")
+        break
+
+    if not command.strip():
+        continue
+
+    command = command.lower().strip()
+    print(f"Rozpoznano: {command}")
+
+    # Rezim STANDBY
+    if conversation_state == STANDBY:
+
+        if "hey bitch" in command:
+            conversation_state = ACTIVE
+            print("BMO aktivovan! Stav: ACTIVE")
+
+            # Generovani uvodni odpovedi
+            response = chat(
+                model="gemma4",
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are BMO, a friendly voice assistant. "
+                            "The user has just activated you. "
+                            "Respond naturally in English using one short sentence."
+                        )
+                    },
+                    {
+                        "role": "user",
+                        "content": "Hey bitch!"
+                    }
+                ]
+            )
+
+            greeting = response.message.content or "I'm listening."
+
+            # Prehrani uvodni odpovedi
+            print(f"BMO: {greeting}")
+            engine.say(greeting)
+            engine.runAndWait()
+
+        continue
+
+    # Rezim ACTIVE
+    if conversation_state == ACTIVE:
+
+        # Ukonceni konverzace
+        if ("goodbye bitch" in command
+                or "stop listening" in command):
+
+            conversation_history.clear()
+            conversation_state = STANDBY
+
+            print("Konverzace ukoncena.")
+            print("Pamet vymazana. Stav: STANDBY")
+
+            continue
+
+        # Komunikace s LLM
+        full_odpoved = ask_llm(command)
+        print(f"Odpoved: {full_odpoved}")
+
+        # Hlasova odpoved
+        if full_odpoved:
+            engine.say(full_odpoved)
+            engine.runAndWait()
+
+# Hlavni konverzacni smycka
+while conversation_state == ACTIVE:
+
+    # Ziskani hlasoveho vstupu
     full_otazka = listen()
-    print(f"Otazka {i+1}: {full_otazka}")
 
-    # Zpracování otázky pomocí LLM
+    if full_otazka is None:
+        print("Poslech prerusen.")
+        break
+
+    if not full_otazka.strip():
+        continue
+
+    print(f"Otazka: {full_otazka}")
+
+    # Zpracovani otazky pomoci LLM
     full_odpoved = ask_llm(full_otazka)
-    print(f"Odpoved {i+1}: {full_odpoved}")
+    print(f"Odpoved: {full_odpoved}")
 
-    # Hlasová odpověď
-    engine.say(full_odpoved)
-    engine.runAndWait()
-
+    # Hlasova odpoved
+    if full_odpoved:
+        engine.say(full_odpoved)
+        engine.runAndWait()

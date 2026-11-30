@@ -1,6 +1,7 @@
 import queue
 import json
 import sounddevice as sd
+import time
 from vosk import Model, KaldiRecognizer
 
 
@@ -15,10 +16,11 @@ def callback(indata, frames, time, status):
         print(status)
     audio_queue.put(bytes(indata))
 
+print("Načítám model...")
+model = Model(MODEL_PATH)
 
-def main():
-    print("Načítám model...")
-    model = Model(MODEL_PATH)
+def main(timeout_seconds=None):
+
 
     recognizer = KaldiRecognizer(model, SAMPLE_RATE)
 
@@ -31,6 +33,9 @@ def main():
             channels=1,
             callback=callback
         ):
+            last_activity = time.monotonic()
+            last_partial = ""
+
             while True:
                 data = audio_queue.get()
 
@@ -38,13 +43,30 @@ def main():
                     result = json.loads(recognizer.Result())
                     text = result.get("text", "")
 
+                    last_partial = ""
+
+
                     if text:
                         collected_text.append(text)
                         print("Rozpoznáno:", text)
                         return text
-                        print("collected text: ", " ".join(collected_text))
-                        print("-" * 40)
 
+                else:
+                    partial = json.loads(
+                        recognizer.PartialResult()
+                    ).get("partial", "")
+
+                    if partial and partial != last_partial:
+                        last_activity = time.monotonic()
+
+                    last_partial = partial
+
+                if timeout_seconds is not None:
+                    elapsed = time.monotonic() - last_activity
+
+                    if elapsed >= timeout_seconds:
+                        print("Timeout: zadna aktivita.")
+                        return ""
     except KeyboardInterrupt:
         print("\n Program gone")
         final_text = " ".join(collected_text)
